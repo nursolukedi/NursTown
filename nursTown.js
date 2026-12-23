@@ -1,7 +1,22 @@
 
+/**
+ * NursTown: draws a random village with a river in the middle.
+ *
+ * How the code runs:
+ *   init              sets up WebGL once, when the page loads
+ *   generateListener  reads and checks the inputs when Generate is clicked
+ *   render            clears the old village and draws a new one
+ *     drawRiver       river and waves
+ *     drawPlaces      one house, tree or rock on each side, repeated entityNumber times
+ *
+ * Coordinates are WebGL coordinates: x and y go from -1 to 1 and (0,0) is the middle of the canvas.
+ * */
+
 // WebGL
 var gl;
-var cBuffer, vBuffer; // shared by all shapes
+// Color and vertex buffers. Created once in processBuffers and reused for every shape,
+// so that drawing many villages does not fill the GPU memory.
+var cBuffer, vBuffer;
 
 // Constant dimension values
 var circleRadius =  0.08;
@@ -23,23 +38,28 @@ const WAVE_COLOR = vec4(20,190,151, 255);
 const ROCK_COLOR = vec4(165,165,165, 255);
 
 
-// Limits for the values entered by the user
+// Limits for the values entered by the user, checked in generateListener.
+// nursTown.html has the same limits on the inputs, so change both together.
 const MIN_ENTITIES = 1;
 const MAX_ENTITIES = 200;
 const MIN_RADIUS = 0.02;
 const MAX_RADIUS = 0.2;
-// How many random points to try before deciding that a side is full
+// How many random points to try before deciding that a side is full.
+// Without this limit the search never ends when there is no free space, and the page freezes.
 const MAX_PLACEMENT_TRIES = 5000;
 
 // Global variables
 var riverWidth =  Math.random() * (+RIVER_WIDTH_MAX - +RIVER_WIDTH_MIN) + +RIVER_WIDTH_MIN ;
-var rightSideMax, rightSideMin, leftSideMax, leftSideMin, yMax, yMin; // set by updateBounds
+// Area where the center of a circle can be, set by updateBounds.
+// "right" is the side with negative x (left on the screen), "left" is the side with positive x.
+var rightSideMax, rightSideMin, leftSideMax, leftSideMin, yMax, yMin;
 var selectAppleAngle = 0;
-var drawnCirclesX=[]; // all circles that are drawn
-var drawnCirclesY=[]; // all circles that are drawn
-var drawnCirclesX2=[]; // all circles that are drawn
-var drawnCirclesY2=[]; // all circles that are drawn
-var entityNumber= 20;  // Number of all entities default to 20
+// Centers of the circles in the current village, emptied by render before each drawing
+var drawnCirclesX=[];  // x values, "right" side
+var drawnCirclesY=[];  // y values, "right" side
+var drawnCirclesX2=[]; // x values, "left" side
+var drawnCirclesY2=[]; // y values, "left" side
+var entityNumber= 20;  // Number of entities on one side, default 20
 var numberOfApples = 5; // number of apples.
 
 // Init function, draw empty place
@@ -59,10 +79,15 @@ window.onload = function init() {
     render(program);
 };
 
-// render function to generate our shapes on canvas
-
+/**
+ * Draws a new village with the current entityNumber and circleRadius.
+ * Runs when the page loads and each time Generate is clicked.
+ * */
 function render(program) {
     updateBounds();
+
+    // Forget the previous village. If the old circles stay in the lists, their places
+    // count as full and there is soon no free space for the new ones.
     drawnCirclesX = [];
     drawnCirclesY = [];
     drawnCirclesX2 = [];
@@ -74,6 +99,8 @@ function render(program) {
         drawPlaces(program);
     }
 
+    // Each list has one item per drawn entity, so its length tells how many fit.
+    // The sides can differ, so the message uses the side with fewer entities.
     var placed = Math.min(drawnCirclesX.length, drawnCirclesX2.length);
     if (placed < entityNumber) {
         showMessage("Only " + placed + " of " + entityNumber + " fit on one side. Try a smaller radius.");
@@ -83,8 +110,10 @@ function render(program) {
 }
 
 /**
- * The area where a circle can be placed depends on its radius,
- * so it is calculated again before each drawing.
+ * Calculates where the center of a circle can be.
+ * The center stays one radius away from the canvas edges and from the river,
+ * so the whole circle is visible and never touches the water.
+ * This depends on the radius, so render calls it before each drawing.
  * */
 function updateBounds() {
     rightSideMax = MID - (riverWidth / 2) - circleRadius;
@@ -95,16 +124,24 @@ function updateBounds() {
     yMin = MIN_CANVAS + circleRadius;
 }
 
+/**
+ * Shows a warning under the Generate button. An empty text removes the old warning.
+ * */
 function showMessage(text) {
     document.getElementById("Message").textContent = text;
 }
 
+/**
+ * Reads the two inputs when Generate is clicked.
+ * If a value is not valid it shows a message and keeps the current village.
+ * */
 function generateListener(program){
     var numInput = document.getElementById("EntityNumber");
     var radiusInput = document.getElementById("RadiusInput");
     var generate = document.getElementById("Generate");
 
     generate.addEventListener("click", function (event) {
+        // Number("") is 0, so an empty input is also caught by the checks below
         var newNumber = Number(numInput.value);
         var newRadius = Number(radiusInput.value);
 
@@ -112,11 +149,13 @@ function generateListener(program){
             showMessage("Entities must be a whole number from " + MIN_ENTITIES + " to " + MAX_ENTITIES + ".");
             return;
         }
+        // Written with "not" so that NaN (text that is not a number) is rejected too
         if (!(newRadius >= MIN_RADIUS && newRadius <= MAX_RADIUS)) {
             showMessage("Radius must be from " + MIN_RADIUS + " to " + MAX_RADIUS + ".");
             return;
         }
 
+        // Both values are valid, use them for the new village
         entityNumber = newNumber;
         circleRadius = newRadius;
         render(program);
@@ -164,9 +203,8 @@ function drawRiver(program) {
 
 
 /**
- * Draws map of village. First generates right part
- * then generates left part.
- *
+ * Draws one entity on each side of the river, first right then left.
+ * Each side has its own area and its own list of circles.
  * */
 function drawPlaces(program) {
     drawPlace(program, rightSideMin, rightSideMax, drawnCirclesX, drawnCirclesY);
@@ -174,18 +212,23 @@ function drawPlaces(program) {
 }
 
 /**
- * Draws one random house, tree or rock between minX and maxX.
- * Draws nothing when no free point is found, so a full side cannot loop forever.
+ * Draws one random house, tree or rock on one side of the river.
+ * minX, maxX : area for the center of the circle
+ * circlesX, circlesY : circles already on this side, checkOverlap adds the new one
+ * Draws nothing if no free point is found after MAX_PLACEMENT_TRIES tries.
  * */
 function drawPlace(program, minX, maxX, circlesX, circlesY) {
     var circleX, circleY;
     var tries = 0;
+
+    // Try random points until one does not overlap the other circles
     do {
         if (tries++ >= MAX_PLACEMENT_TRIES) return;
         circleX = Math.random() * (maxX - minX) + minX;
         circleY = Math.random() * (yMax - yMin) + yMin;
     } while (!checkOverlap(circlesX, circlesY, circleX, circleY));
 
+    // 1 = house, 2 = tree, 3 = rock. Because of the rounding, a tree is twice as likely.
     var selectPlaceType = Math.round(Math.random() * (+3 - +1) + +1);
     if (selectPlaceType === 1) {
         drawHouse(program, selectHouseCoordinates(circleX, circleY, circleRadius));
@@ -198,6 +241,8 @@ function drawPlace(program, minX, maxX, circlesX, circlesY) {
 /****
 * Check overlap simply checks if our selected points close to each other
 * or their distance is long enough to draw them.
+* Two circles overlap if their centers are closer than two radiuses.
+* If the point is free, it is added to the lists and the function returns true.
 * */
 function checkOverlap ( circleArrayX , circleArrayY , x , y ,placeType)
 {
@@ -308,9 +353,14 @@ function generateApples(program, circleX,circleY, radius, numberOfApples){
     }
 }
 
+/**
+ * Selects a random point for an apple, on a circle halfway between
+ * the center and the edge of the tree.
+ * */
 function selectAppleCoordinate(x,y,radius){
     var appleX, appleY;
     var appleRadius1 = radius/ 2 ;
+        // Any angle from 0 to 360, so apples can be on every side of the tree
         selectAppleAngle = 360 * Math.random();
         appleX = x + (appleRadius1 * Math.cos(selectAppleAngle * Math.PI / 180));
         appleY = y + (appleRadius1 * Math.sin(selectAppleAngle * Math.PI / 180));
@@ -413,7 +463,9 @@ function generateRoof(program, coordinates, roof_color, smaller_roof_color){
     var coordx4 = coordinates[6] ;
     var coordy4 = coordinates[7] ;
 
-    // Middle points of the two house edges
+    // The darker half starts at the middle of the house. These are the middle points
+    // of edge 1-2 and edge 3-4. A plain average is also correct when the house is on
+    // the y = 0 line, where one corner is positive and the other is negative.
     var roofX1 = (coordx1 + coordx2) / 2;
     var roofY1 = (coordy1 + coordy2) / 2;
     var roofX2 = (coordx3 + coordx4) / 2;
@@ -433,8 +485,9 @@ function generateRoof(program, coordinates, roof_color, smaller_roof_color){
 
     drawRotatedRectangle(program, roofRectangle, roof_color ) ;
 
-    // Point inside the darker half: along goes from corner 1 to corner 4,
-    // across goes from the outer edge to the middle of the house
+    // Finds a point on the darker half, so the chimney turns together with the house.
+    // along  : 0 is the edge with corner 1, 1 is the edge with corner 4
+    // across : 0 is the outer edge of the house, 1 is the middle of the house
     function roofPoint(along, across) {
         var outerX = coordx1 + (coordx4 - coordx1) * along;
         var outerY = coordy1 + (coordy4 - coordy1) * along;
@@ -443,6 +496,7 @@ function generateRoof(program, coordinates, roof_color, smaller_roof_color){
         return [outerX + (innerX - outerX) * across, outerY + (innerY - outerY) * across];
     }
 
+    // Four corners of the chimney, a small square near corner 1
     var chimneyRectangle = [].concat(
         roofPoint(0.15, 0.3), roofPoint(0.35, 0.3), roofPoint(0.35, 0.7), roofPoint(0.15, 0.7)
     );
@@ -556,7 +610,9 @@ function drawRotatedRectangle(program, rectanglePoints, color) {
     gl.drawArrays(gl.TRIANGLE_FAN, 0, 4);
 }
 /**
- Color and Vertex buffers */
+ Sends the colors and vertices of one shape to the GPU.
+ The same two buffers are used for every shape: bufferData replaces the old data,
+ and the shape is drawn before the next one comes. */
 function processBuffers(program, colors, vertices) {
     // Load the color data into the GPU
     if (!cBuffer) cBuffer = gl.createBuffer();
@@ -580,7 +636,9 @@ function processBuffers(program, colors, vertices) {
 }
 
 /***
- Function to calculate distance between two points
+ Function to calculate distance between two points.
+ Keep the signs of x and y: with absolute values, (0.5, 0.5) and (0.5, -0.5)
+ look like the same point even though they are far from each other.
  */
 function dist(x1,y1,x2,y2){
 

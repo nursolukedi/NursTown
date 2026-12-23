@@ -2,12 +2,14 @@
     font-family: Arial;
 }
 
+/* The drawing gets smaller on narrow screens and keeps its square shape */
 #gl-canvas {
     display: block;
     max-width: 100%;
     height: auto;
 }
 
+/* Pink panel: 400px wide, or the full width on narrow screens. It grows when a warning is shown. */
 .UIBox {
     box-sizing: border-box;
     width: 400px;
@@ -65,6 +67,7 @@
     color: white;
 }
 
+/* Warning text. min-height keeps its place when there is no warning. */
 #Message {
     min-height: 20px;
     color: white;
