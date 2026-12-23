@@ -1,6 +1,7 @@
 
 // WebGL
 var gl;
+var cBuffer, vBuffer; // shared by all shapes
 
 // Constant dimension values
 var circleRadius =  0.08;
@@ -22,14 +23,17 @@ const WAVE_COLOR = vec4(20,190,151, 255);
 const ROCK_COLOR = vec4(165,165,165, 255);
 
 
+// Limits for the values entered by the user
+const MIN_ENTITIES = 1;
+const MAX_ENTITIES = 200;
+const MIN_RADIUS = 0.02;
+const MAX_RADIUS = 0.2;
+// How many random points to try before deciding that a side is full
+const MAX_PLACEMENT_TRIES = 5000;
+
 // Global variables
 var riverWidth =  Math.random() * (+RIVER_WIDTH_MAX - +RIVER_WIDTH_MIN) + +RIVER_WIDTH_MIN ;
-var rightSideMax =  (MID - (riverWidth / 2) - circleRadius);
-var rightSideMin = (MIN_CANVAS + circleRadius);
-var leftSideMax = (MAX_CANVAS - circleRadius) ;
-var leftSideMin = (MID + (riverWidth / 2) + circleRadius) ;
-var yMax = MAX_CANVAS - circleRadius ;
-var yMin = MIN_CANVAS + circleRadius ;
+var rightSideMax, rightSideMin, leftSideMax, leftSideMin, yMax, yMin; // set by updateBounds
 var selectAppleAngle = 0;
 var drawnCirclesX=[]; // all circles that are drawn
 var drawnCirclesY=[]; // all circles that are drawn
@@ -58,12 +62,41 @@ window.onload = function init() {
 // render function to generate our shapes on canvas
 
 function render(program) {
+    updateBounds();
+    drawnCirclesX = [];
+    drawnCirclesY = [];
+    drawnCirclesX2 = [];
+    drawnCirclesY2 = [];
+
     gl.clear(gl.COLOR_BUFFER_BIT);
     drawRiver(program);
-   for(var i = 0; i < entityNumber - 1; i++) {
+    for (var i = 0; i < entityNumber; i++) {
         drawPlaces(program);
     }
 
+    var placed = Math.min(drawnCirclesX.length, drawnCirclesX2.length);
+    if (placed < entityNumber) {
+        showMessage("Only " + placed + " of " + entityNumber + " fit on one side. Try a smaller radius.");
+    } else {
+        showMessage("");
+    }
+}
+
+/**
+ * The area where a circle can be placed depends on its radius,
+ * so it is calculated again before each drawing.
+ * */
+function updateBounds() {
+    rightSideMax = MID - (riverWidth / 2) - circleRadius;
+    rightSideMin = MIN_CANVAS + circleRadius;
+    leftSideMax = MAX_CANVAS - circleRadius;
+    leftSideMin = MID + (riverWidth / 2) + circleRadius;
+    yMax = MAX_CANVAS - circleRadius;
+    yMin = MIN_CANVAS + circleRadius;
+}
+
+function showMessage(text) {
+    document.getElementById("Message").textContent = text;
 }
 
 function generateListener(program){
@@ -72,8 +105,20 @@ function generateListener(program){
     var generate = document.getElementById("Generate");
 
     generate.addEventListener("click", function (event) {
-        entityNumber = parseInt(numInput.value );
-        circleRadius = parseFloat(radiusInput.value );
+        var newNumber = Number(numInput.value);
+        var newRadius = Number(radiusInput.value);
+
+        if (!Number.isInteger(newNumber) || newNumber < MIN_ENTITIES || newNumber > MAX_ENTITIES) {
+            showMessage("Entities must be a whole number from " + MIN_ENTITIES + " to " + MAX_ENTITIES + ".");
+            return;
+        }
+        if (!(newRadius >= MIN_RADIUS && newRadius <= MAX_RADIUS)) {
+            showMessage("Radius must be from " + MIN_RADIUS + " to " + MAX_RADIUS + ".");
+            return;
+        }
+
+        entityNumber = newNumber;
+        circleRadius = newRadius;
         render(program);
     });
 
@@ -124,49 +169,30 @@ function drawRiver(program) {
  *
  * */
 function drawPlaces(program) {
+    drawPlace(program, rightSideMin, rightSideMax, drawnCirclesX, drawnCirclesY);
+    drawPlace(program, leftSideMin, leftSideMax, drawnCirclesX2, drawnCirclesY2);
+}
 
-    var circleX, circleY, circleX2, circleY2;
-    var checker;
-    var selectPlaceType;
-    // right places
+/**
+ * Draws one random house, tree or rock between minX and maxX.
+ * Draws nothing when no free point is found, so a full side cannot loop forever.
+ * */
+function drawPlace(program, minX, maxX, circlesX, circlesY) {
+    var circleX, circleY;
+    var tries = 0;
     do {
-        selectPlaceType = Math.round(Math.random() * (+3 - +1) + +1);
-        circleX = Math.random() * (+rightSideMax - +rightSideMin) + +rightSideMin;
-        circleY = Math.random() * (+yMax - +yMin) + +yMin;
-        checker = checkOverlap(drawnCirclesX,drawnCirclesY,circleX,circleY);
-    }while(!checker);
-    if( selectPlaceType === 1 ){ // draw house
-        var coordinates1 = selectHouseCoordinates( circleX , circleY , circleRadius );
-        drawHouse( program,  coordinates1 );
-    }
-    else if( selectPlaceType === 2 )  // draw tree
-    {
-        drawTree(program,circleX,circleY,circleRadius);
-    }
-    else if( selectPlaceType === 3){
-        // draw rock
-        var coordinates2 = selectRockCoordinates( circleX , circleY , circleRadius );
-        drawRock(program, coordinates2 );
-    }
-    //left places
-    do {
-        selectPlaceType = Math.round(Math.random() * (+3 - +1) + +1);
-        circleX2 = Math.random() * (+leftSideMax - +leftSideMin) + +leftSideMin;
-        circleY2 = Math.random() * (+yMax- +yMin) + +yMin;
-        checker = checkOverlap(drawnCirclesX2, drawnCirclesY2, circleX2, circleY2,selectPlaceType);
-    }while(!checker);
+        if (tries++ >= MAX_PLACEMENT_TRIES) return;
+        circleX = Math.random() * (maxX - minX) + minX;
+        circleY = Math.random() * (yMax - yMin) + yMin;
+    } while (!checkOverlap(circlesX, circlesY, circleX, circleY));
 
-   if( selectPlaceType === 1 ){ // draw house
-        var coordinates3 = selectHouseCoordinates( circleX2 , circleY2 , circleRadius );
-        drawHouse( program, coordinates3 );
-    }
-    else if( selectPlaceType === 2 )  // draw tree
-    {
-        drawTree(program,circleX2,circleY2,circleRadius);
-    }
-    else if( selectPlaceType === 3){ // draw rock
-        var coordinates4 = selectRockCoordinates( circleX2 , circleY2 , circleRadius );
-        drawRock(program, coordinates4 );
+    var selectPlaceType = Math.round(Math.random() * (+3 - +1) + +1);
+    if (selectPlaceType === 1) {
+        drawHouse(program, selectHouseCoordinates(circleX, circleY, circleRadius));
+    } else if (selectPlaceType === 2) {
+        drawTree(program, circleX, circleY, circleRadius);
+    } else {
+        drawRock(program, selectRockCoordinates(circleX, circleY, circleRadius));
     }
 }
 /****
@@ -285,7 +311,7 @@ function generateApples(program, circleX,circleY, radius, numberOfApples){
 function selectAppleCoordinate(x,y,radius){
     var appleX, appleY;
     var appleRadius1 = radius/ 2 ;
-        selectAppleAngle = +90 * (Math.random() * (+3 - +0) + +0);
+        selectAppleAngle = 360 * Math.random();
         appleX = x + (appleRadius1 * Math.cos(selectAppleAngle * Math.PI / 180));
         appleY = y + (appleRadius1 * Math.sin(selectAppleAngle * Math.PI / 180));
 
@@ -387,27 +413,11 @@ function generateRoof(program, coordinates, roof_color, smaller_roof_color){
     var coordx4 = coordinates[6] ;
     var coordy4 = coordinates[7] ;
 
-    var roofX1, roofX2, roofY1, roofY2;
-
-    if (coordx1 > coordx2)
-        roofX1 = coordx1 - (Math.abs( Math.abs(coordx1) - Math.abs(coordx2) ) / 2 );
-    else
-        roofX1 = coordx2 - (Math.abs( Math.abs(coordx1) - Math.abs(coordx2) ) / 2 );
-
-    if(coordy1 > coordy2)
-        roofY1 = coordy1 - (Math.abs( Math.abs(coordy1) - Math.abs(coordy2) ) / 2 );
-    else
-        roofY1 = coordy2 - (Math.abs( Math.abs(coordy1) - Math.abs(coordy2) ) / 2 );
-
-    if (coordx4 > coordx3)
-        roofX2 = coordx4 - (Math.abs( Math.abs(coordx4) - Math.abs(coordx3) ) / 2 );
-    else
-        roofX2 = coordx3 - (Math.abs( Math.abs(coordx4) - Math.abs(coordx3) ) / 2 );
-
-    if(coordy4 > coordy3)
-        roofY2 = coordy4 - (Math.abs( Math.abs(coordy4) - Math.abs(coordy3) ) / 2 );
-    else
-        roofY2 = coordy3 - (Math.abs( Math.abs(coordy4) - Math.abs(coordy3) ) / 2 );
+    // Middle points of the two house edges
+    var roofX1 = (coordx1 + coordx2) / 2;
+    var roofY1 = (coordy1 + coordy2) / 2;
+    var roofX2 = (coordx3 + coordx4) / 2;
+    var roofY2 = (coordy3 + coordy4) / 2;
 
     roofRectangle.push(roofX1);
     roofRectangle.push(roofY1);
@@ -423,47 +433,20 @@ function generateRoof(program, coordinates, roof_color, smaller_roof_color){
 
     drawRotatedRectangle(program, roofRectangle, roof_color ) ;
 
-    var chimmneyRectangle = [];
+    // Point inside the darker half: along goes from corner 1 to corner 4,
+    // across goes from the outer edge to the middle of the house
+    function roofPoint(along, across) {
+        var outerX = coordx1 + (coordx4 - coordx1) * along;
+        var outerY = coordy1 + (coordy4 - coordy1) * along;
+        var innerX = roofX1 + (roofX2 - roofX1) * along;
+        var innerY = roofY1 + (roofY2 - roofY1) * along;
+        return [outerX + (innerX - outerX) * across, outerY + (innerY - outerY) * across];
+    }
 
-    var chimX1, chimX2, chimY1, chimY2;
-
-    if ( Math.abs(coordx1 ) > Math.abs(coordx4 ) )
-        chimX1 = coordx1 - (Math.abs( Math.abs(coordx1) - Math.abs(coordx4) ) / 4);
-    else
-        chimX1 = coordx4 - (Math.abs( Math.abs(coordx1) - Math.abs(coordx4) ) / 4 );
-
-    if( Math.abs(coordy1)  > Math.abs(coordy4)  )
-        chimY1 = coordy1 - (Math.abs( Math.abs(coordy1) - Math.abs(coordy4) ) / 4 );
-    else
-        chimY1 = coordy4 - (Math.abs( Math.abs(coordy1) - Math.abs(coordy4) ) / 4 );
-
-    if (Math.abs(coordx4) > Math.abs(roofX2))
-        chimX2 = coordx4 - (Math.abs( Math.abs(coordx4) - Math.abs(roofX2) ) / 4 );
-    else
-        chimX2 = roofX2 - (Math.abs( Math.abs(coordx4) - Math.abs(roofX2) ) / 4 );
-
-    if(Math.abs(coordy4) > Math.abs(roofY2))
-        chimY2 = coordy4 - (Math.abs( Math.abs(coordy4) - Math.abs(roofY2) ) / 4 );
-    else
-        chimY2 = roofY2 - (Math.abs( Math.abs(coordy4) - Math.abs(roofY2) ) / 4 );
-
-
-    chimmneyRectangle.push(chimX1);
-    chimmneyRectangle.push(chimY1);
-
-    chimmneyRectangle.push(chimX2);
-    chimmneyRectangle.push(chimY2);
-
-    chimmneyRectangle.push(coordx4);
-    chimmneyRectangle.push(coordy4);
-
-    chimmneyRectangle.push(coordx1);
-    chimmneyRectangle.push(coordy1);
-
-
-  //  drawRotatedRectangle(program, chimmneyRectangle, smaller_roof_color) ;
-
-
+    var chimneyRectangle = [].concat(
+        roofPoint(0.15, 0.3), roofPoint(0.35, 0.3), roofPoint(0.35, 0.7), roofPoint(0.15, 0.7)
+    );
+    drawRotatedRectangle(program, chimneyRectangle, smaller_roof_color);
 }
 
 /**
@@ -509,7 +492,6 @@ function selectRockCoordinates(x,y,radius)
     rockCoordinates.push(newX1);
     rockCoordinates.push(newY1);
 
-    console.log(rockCoordinates);
     return rockCoordinates;
 }
 
@@ -577,7 +559,7 @@ function drawRotatedRectangle(program, rectanglePoints, color) {
  Color and Vertex buffers */
 function processBuffers(program, colors, vertices) {
     // Load the color data into the GPU
-    var cBuffer = gl.createBuffer();
+    if (!cBuffer) cBuffer = gl.createBuffer();
     gl.bindBuffer(gl.ARRAY_BUFFER, cBuffer );
     gl.bufferData(gl.ARRAY_BUFFER, flatten(colors), gl.STATIC_DRAW);
 
@@ -587,7 +569,7 @@ function processBuffers(program, colors, vertices) {
     gl.enableVertexAttribArray(vColor);
 
     // Load the vertex data into the GPU
-    var vBuffer = gl.createBuffer();
+    if (!vBuffer) vBuffer = gl.createBuffer();
     gl.bindBuffer(gl.ARRAY_BUFFER, vBuffer);
     gl.bufferData(gl.ARRAY_BUFFER, flatten(vertices), gl.STATIC_DRAW);
 
@@ -602,8 +584,8 @@ function processBuffers(program, colors, vertices) {
  */
 function dist(x1,y1,x2,y2){
 
-    var dx = Math.abs(Math.abs(x1) - Math.abs(x2));
-    var dy = Math.abs(Math.abs(y1) - Math.abs(y2));
+    var dx = x1 - x2;
+    var dy = y1 - y2;
 
     var result = Math.sqrt( ((dx*dx) + (dy*dy)) ) ;
     return result;

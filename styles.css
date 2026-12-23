@@ -2,9 +2,17 @@
     font-family: Arial;
 }
 
+#gl-canvas {
+    display: block;
+    max-width: 100%;
+    height: auto;
+}
+
 .UIBox {
-    width: 360px;
-    height: 250px;
+    box-sizing: border-box;
+    width: 400px;
+    max-width: 100%;
+    min-height: 280px;
     padding: 15px 20px;
 
     background-color: rgba(243, 36, 140, 0.8);
@@ -27,7 +35,6 @@
 
 
 #UI {
-    position: absolute;
     text-align: center;
 }
 
@@ -56,4 +63,10 @@
 #Generate:active  {
     background-color: rgb(243, 36, 140);
     color: white;
+}
+
+#Message {
+    min-height: 20px;
+    color: white;
+    font-weight: 600;
 }
